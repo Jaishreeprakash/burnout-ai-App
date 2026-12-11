@@ -556,7 +556,10 @@ def run_browser_suite(browser, web_url, backend_url, rec):
                 find(driver, "css selector", "[aria-label='Open menu']").click()
                 overlay = find(driver, "xpath", "//div[contains(@class,'bg-black/60')]")
                 opened = bool(overlay)
-                find(driver, "css selector", "[aria-label='Close sidebar']").click()
+                close_btn = WebDriverWait(driver, 5).until(
+                    EC.element_to_be_clickable(("css selector", "[aria-label='Close sidebar']"))
+                )
+                close_btn.click()
                 time.sleep(0.3)
                 overlays_after = driver.find_elements("xpath", "//div[contains(@class,'bg-black/60')]")
                 closed = len(overlays_after) == 0

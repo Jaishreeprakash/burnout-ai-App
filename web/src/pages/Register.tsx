@@ -74,7 +74,7 @@ export const Register: React.FC = () => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
             {/* Full name + Username */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -159,6 +159,9 @@ export const Register: React.FC = () => {
                   })}
                   className="w-full bg-slate-900/80 border border-slate-600 rounded-lg px-4 py-2.5 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 text-sm"
                 />
+                {errors.age && (
+                  <p className="text-xs text-red-400 mt-1">{errors.age.message}</p>
+                )}
               </div>
               <div>
                 <label htmlFor="gender" className="block text-sm font-medium text-slate-300 mb-1.5">Gender</label>

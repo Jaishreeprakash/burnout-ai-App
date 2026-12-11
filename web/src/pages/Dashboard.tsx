@@ -329,24 +329,28 @@ export const Dashboard: React.FC = () => {
       </div>
 
       {/* ── Recommendations ── */}
-      {recommendations.length > 0 && (
-        <Card>
-          <CardHeader
-            title="AI Recommendations"
-            subtitle="Personalized actions to reduce burnout"
-            action={
-              <a href="/recommendations" className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors">
-                View all
-              </a>
-            }
-          />
+      <Card>
+        <CardHeader
+          title="AI Recommendations"
+          subtitle="Personalized actions to reduce burnout"
+          action={
+            <a href="/recommendations" className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors">
+              View all
+            </a>
+          }
+        />
+        {recommendations.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {recommendations.slice(0, 3).map((rec, i) => (
               <RecommendationCard key={rec.id ?? i} recommendation={rec} />
             ))}
           </div>
-        </Card>
-      )}
+        ) : (
+          <div className="flex items-center justify-center h-28 text-slate-400 text-sm">
+            Log your sleep, activity, or mood to receive personalized AI recommendations
+          </div>
+        )}
+      </Card>
 
       {/* ── Comparison chart + Quick Stats ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
