@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from database import get_db
 from models.user import User
@@ -62,6 +62,7 @@ def log_sleep(
 
 @router.get("/sleep", response_model=List[SleepRecordResponse])
 def get_sleep_history(
+    limit: int = Query(default=200, ge=1, le=1000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -71,6 +72,7 @@ def get_sleep_history(
         db.query(SleepRecord)
         .filter(SleepRecord.user_id == current_user.id, SleepRecord.date >= cutoff)
         .order_by(SleepRecord.date.desc())
+        .limit(limit)
         .all()
     )
     return records
@@ -104,6 +106,7 @@ def log_phone_usage(
 
 @router.get("/phone-usage", response_model=List[PhoneUsageResponse])
 def get_phone_usage_history(
+    limit: int = Query(default=200, ge=1, le=1000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -113,6 +116,7 @@ def get_phone_usage_history(
         db.query(PhoneUsageRecord)
         .filter(PhoneUsageRecord.user_id == current_user.id, PhoneUsageRecord.date >= cutoff)
         .order_by(PhoneUsageRecord.date.desc())
+        .limit(limit)
         .all()
     )
     return [_parse_phone_record(r) for r in records]
@@ -164,6 +168,7 @@ def log_typing(
 
 @router.get("/typing", response_model=List[TypingBehaviorResponse])
 def get_typing_history(
+    limit: int = Query(default=200, ge=1, le=1000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -173,6 +178,7 @@ def get_typing_history(
         db.query(TypingBehaviorRecord)
         .filter(TypingBehaviorRecord.user_id == current_user.id, TypingBehaviorRecord.date >= cutoff)
         .order_by(TypingBehaviorRecord.date.desc())
+        .limit(limit)
         .all()
     )
     return records
@@ -253,6 +259,7 @@ def log_emotion(
 
 @router.get("/emotion", response_model=List[EmotionRecordResponse])
 def get_emotion_history(
+    limit: int = Query(default=200, ge=1, le=1000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -262,6 +269,7 @@ def get_emotion_history(
         db.query(EmotionRecord)
         .filter(EmotionRecord.user_id == current_user.id, EmotionRecord.timestamp >= cutoff)
         .order_by(EmotionRecord.timestamp.desc())
+        .limit(limit)
         .all()
     )
     return [_parse_emotion_record(r) for r in records]
@@ -346,6 +354,7 @@ def log_activity(
 
 @router.get("/activity", response_model=List[ActivityRecordResponse])
 def get_activity_history(
+    limit: int = Query(default=200, ge=1, le=1000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -355,6 +364,7 @@ def get_activity_history(
         db.query(ActivityRecord)
         .filter(ActivityRecord.user_id == current_user.id, ActivityRecord.date >= cutoff)
         .order_by(ActivityRecord.date.desc())
+        .limit(limit)
         .all()
     )
     return records

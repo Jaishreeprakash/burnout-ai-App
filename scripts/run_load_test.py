@@ -9,6 +9,7 @@ Usage:
                                      [--vus 100] [--duration 60] [--no-spawn]
 """
 import argparse
+import array
 import csv
 import json
 import os
@@ -83,33 +84,58 @@ def body_for(kind):
     return {}
 
 
+def _send_one_request(client, base_url, headers, account):
+    """Execute one weighted random API request and return (name, method, path, status, elapsed_ms, error)."""
+    name, method, path, body_kind, _w = random.choices(REQUEST_MIX, weights=WEIGHTS, k=1)[0]
+    t0 = time.perf_counter()
+    try:
+        if name == "login":
+            resp = client.post(f"{base_url}/api/v1/auth/login",
+                               data={"username": account["email"], "password": account["password"]})
+        elif method == "GET":
+            resp = client.get(f"{base_url}{path}", headers=headers)
+        else:
+            resp = client.post(f"{base_url}{path}", headers=headers, json=body_for(body_kind))
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        return name, method, path, resp.status_code, elapsed_ms, None
+    except Exception as exc:
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        return name, method, path, None, elapsed_ms, str(exc)
+
+
 def vu_worker(vu_id, base_url, account, deadline, local_results):
     client = httpx.Client(timeout=20.0)
     headers = {"Authorization": f"Bearer {account['token']}"}
     try:
         while time.time() < deadline:
-            name, method, path, body_kind, _w = random.choices(REQUEST_MIX, weights=WEIGHTS, k=1)[0]
-            t0 = time.perf_counter()
-            try:
-                if name == "login":
-                    resp = client.post(f"{base_url}/api/v1/auth/login",
-                                        data={"username": account["email"], "password": account["password"]})
-                elif method == "GET":
-                    resp = client.get(f"{base_url}{path}", headers=headers)
-                else:
-                    resp = client.post(f"{base_url}{path}", headers=headers, json=body_for(body_kind))
-                elapsed_ms = (time.perf_counter() - t0) * 1000
-                local_results.append({
-                    "vu": vu_id, "endpoint": name, "method": method, "path": path,
-                    "status": resp.status_code, "elapsed_ms": elapsed_ms,
-                    "ts": now_iso(), "error": None,
-                })
-            except Exception as exc:
-                elapsed_ms = (time.perf_counter() - t0) * 1000
-                local_results.append({
-                    "vu": vu_id, "endpoint": name, "method": method, "path": path,
-                    "status": None, "elapsed_ms": elapsed_ms, "ts": now_iso(), "error": str(exc),
-                })
+            name, method, path, status, elapsed_ms, error = _send_one_request(client, base_url, headers, account)
+            local_results.append({
+                "vu": vu_id, "endpoint": name, "method": method, "path": path,
+                "status": status, "elapsed_ms": elapsed_ms,
+                "ts": now_iso(), "error": error,
+            })
+    finally:
+        client.close()
+
+
+def endurance_vu_worker(base_url, account, start_perf, duration, bucket_seconds, local_buckets):
+    """Memory-bounded VU worker for long endurance runs (avoids millions of dict allocations)."""
+    client = httpx.Client(timeout=20.0)
+    headers = {"Authorization": f"Bearer {account['token']}"}
+    deadline_perf = start_perf + duration
+    try:
+        while time.perf_counter() < deadline_perf:
+            _name, _method, _path, status, elapsed_ms, error = _send_one_request(client, base_url, headers, account)
+            b_idx = int((time.perf_counter() - start_perf) // bucket_seconds)
+            bucket = local_buckets.get(b_idx)
+            if bucket is None:
+                bucket = [0, 0, array.array("f")]  # [total, errors, ok_latencies_ms]
+                local_buckets[b_idx] = bucket
+            bucket[0] += 1
+            if error is not None or (status is not None and status >= 500):
+                bucket[1] += 1
+            if error is None:
+                bucket[2].append(elapsed_ms)
     finally:
         client.close()
 
@@ -134,22 +160,26 @@ def execute_phase(base_url, accounts, vus, duration):
     return all_requests, actual_duration
 
 
-def compute_stats(all_requests, actual_duration):
-    total = len(all_requests)
-    errors = [r for r in all_requests if r["error"] is not None or (r["status"] and r["status"] >= 500)]
-    latencies = [r["elapsed_ms"] for r in all_requests if r["error"] is None]
-    rps = total / actual_duration if actual_duration > 0 else 0.0
-    avg_ms = statistics.mean(latencies) if latencies else 0.0
+def _stats_from_counts(total, error_count, latencies, duration_secs):
+    rps = total / duration_secs if duration_secs > 0 else 0.0
+    avg_ms = statistics.fmean(latencies) if latencies else 0.0
     min_ms = min(latencies) if latencies else 0.0
     max_ms = max(latencies) if latencies else 0.0
     p95_ms = statistics.quantiles(latencies, n=100)[94] if len(latencies) >= 20 else max_ms
-    error_rate = (len(errors) / total * 100) if total else 0.0
+    error_rate = (error_count / total * 100) if total else 0.0
     return {
         "total_requests": total, "requests_per_second": round(rps, 2),
         "avg_response_time_ms": round(avg_ms, 1), "min_response_time_ms": round(min_ms, 1),
         "max_response_time_ms": round(max_ms, 1), "p95_response_time_ms": round(p95_ms, 1),
-        "error_count": len(errors), "error_rate_percent": round(error_rate, 2),
+        "error_count": error_count, "error_rate_percent": round(error_rate, 2),
     }
+
+
+def compute_stats(all_requests, actual_duration):
+    total = len(all_requests)
+    errors = sum(1 for r in all_requests if r["error"] is not None or (r["status"] and r["status"] >= 500))
+    latencies = [r["elapsed_ms"] for r in all_requests if r["error"] is None]
+    return _stats_from_counts(total, errors, latencies, actual_duration)
 
 
 def endpoint_breakdown(all_requests):
@@ -341,22 +371,55 @@ def run_endurance(base_url, accounts, output_dir, vus=100, duration=1800, bucket
     kind of drift this test exists to catch)."""
     print(f"\n--- Endurance: {vus} VUs for {duration}s ({duration/60:.0f} min), "
           f"sampled every {bucket_seconds}s ---")
-    start_wall = time.time()
-    all_requests, actual_duration = execute_phase(base_url, accounts, vus, duration)
-    overall_stats = compute_stats(all_requests, actual_duration)
+    per_vu_buckets = [{} for _ in range(vus)]
+    start_perf = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=vus) as pool:
+        futures = [
+            pool.submit(
+                endurance_vu_worker,
+                base_url,
+                accounts[vu_id % len(accounts)],
+                start_perf,
+                duration,
+                bucket_seconds,
+                per_vu_buckets[vu_id],
+            )
+            for vu_id in range(vus)
+        ]
+        for f in futures:
+            f.result()
+    actual_duration = time.perf_counter() - start_perf
+
+    merged_buckets = {}
+    all_latencies = array.array("f")
+    total_reqs = 0
+    total_errs = 0
+    for vu_buckets in per_vu_buckets:
+        for b_idx, (cnt, errs, lats) in vu_buckets.items():
+            mb = merged_buckets.get(b_idx)
+            if mb is None:
+                mb = [0, 0, array.array("f")]
+                merged_buckets[b_idx] = mb
+            mb[0] += cnt
+            mb[1] += errs
+            mb[2].extend(lats)
+            total_reqs += cnt
+            total_errs += errs
+            all_latencies.extend(lats)
+
+    overall_stats = _stats_from_counts(total_reqs, total_errs, all_latencies, actual_duration)
     print_stats_block("Overall", overall_stats)
 
     buckets = []
-    num_buckets = max(1, int(actual_duration // bucket_seconds) + 1)
-    for b in range(num_buckets):
-        b_start = start_wall + b * bucket_seconds
-        b_end = b_start + bucket_seconds
-        bucket_reqs = [r for r in all_requests
-                       if b_start <= datetime.fromisoformat(r["ts"].replace("Z", "+00:00")).timestamp() < b_end]
-        if not bucket_reqs:
+    min_bucket_dur = max(5.0, bucket_seconds * 0.1)
+    for b in sorted(merged_buckets):
+        b_start = b * bucket_seconds
+        b_dur = min(actual_duration, b_start + bucket_seconds) - b_start
+        if b_dur < min_bucket_dur:
             continue
-        bstats = compute_stats(bucket_reqs, bucket_seconds)
-        buckets.append({"window": b, "window_start_offset_seconds": b * bucket_seconds, **bstats})
+        cnt, errs, lats = merged_buckets[b]
+        bstats = _stats_from_counts(cnt, errs, lats, b_dur)
+        buckets.append({"window": len(buckets), "window_start_offset_seconds": b_start, **bstats})
 
     degradation_detected = False
     if len(buckets) >= 2:

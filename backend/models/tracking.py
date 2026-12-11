@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from database import Base
@@ -6,6 +6,7 @@ from database import Base
 
 class BurnoutRecord(Base):
     __tablename__ = "burnout_records"
+    __table_args__ = (Index("ix_burnout_records_user_date", "user_id", "date"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -19,6 +20,7 @@ class BurnoutRecord(Base):
 
 class SleepRecord(Base):
     __tablename__ = "sleep_records"
+    __table_args__ = (Index("ix_sleep_records_user_date", "user_id", "date"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -35,6 +37,7 @@ class SleepRecord(Base):
 
 class PhoneUsageRecord(Base):
     __tablename__ = "phone_usage_records"
+    __table_args__ = (Index("ix_phone_usage_records_user_date", "user_id", "date"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -50,6 +53,7 @@ class PhoneUsageRecord(Base):
 
 class TypingBehaviorRecord(Base):
     __tablename__ = "typing_behavior_records"
+    __table_args__ = (Index("ix_typing_behavior_records_user_date", "user_id", "date"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -65,6 +69,7 @@ class TypingBehaviorRecord(Base):
 
 class EmotionRecord(Base):
     __tablename__ = "emotion_records"
+    __table_args__ = (Index("ix_emotion_records_user_timestamp", "user_id", "timestamp"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -80,6 +85,7 @@ class EmotionRecord(Base):
 
 class ActivityRecord(Base):
     __tablename__ = "activity_records"
+    __table_args__ = (Index("ix_activity_records_user_date", "user_id", "date"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -96,6 +102,7 @@ class ActivityRecord(Base):
 
 class WellnessScore(Base):
     __tablename__ = "wellness_scores"
+    __table_args__ = (Index("ix_wellness_scores_user_date", "user_id", "date"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)

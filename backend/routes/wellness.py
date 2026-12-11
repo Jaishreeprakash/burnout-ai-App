@@ -215,20 +215,19 @@ def get_dashboard(
             trend_data=trend_data,
         )
 
-    # Generate 7-day trend series using bulk batch queries
+    # Generate 7-day trend series using bounded bulk queries (newest-first, reversed so latest wins per day)
     now = datetime.now(timezone.utc)
     cutoff_7d = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
 
-    bo_recs = db.query(BurnoutRecord).filter(BurnoutRecord.user_id == current_user.id, BurnoutRecord.date >= cutoff_7d).all()
-    wl_recs = db.query(WellnessScore).filter(WellnessScore.user_id == current_user.id, WellnessScore.date >= cutoff_7d).all()
-    sl_recs = db.query(SleepRecord).filter(SleepRecord.user_id == current_user.id, SleepRecord.date >= cutoff_7d).all()
-    em_recs = db.query(EmotionRecord).filter(EmotionRecord.user_id == current_user.id, EmotionRecord.timestamp >= cutoff_7d).all()
+    bo_recs = db.query(BurnoutRecord).filter(BurnoutRecord.user_id == current_user.id, BurnoutRecord.date >= cutoff_7d).order_by(BurnoutRecord.date.desc()).limit(200).all()
+    wl_recs = db.query(WellnessScore).filter(WellnessScore.user_id == current_user.id, WellnessScore.date >= cutoff_7d).order_by(WellnessScore.date.desc()).limit(200).all()
+    sl_recs = db.query(SleepRecord).filter(SleepRecord.user_id == current_user.id, SleepRecord.date >= cutoff_7d).order_by(SleepRecord.date.desc()).limit(200).all()
+    em_recs = db.query(EmotionRecord).filter(EmotionRecord.user_id == current_user.id, EmotionRecord.timestamp >= cutoff_7d).order_by(EmotionRecord.timestamp.desc()).limit(200).all()
 
-    bo_by_day = {r.date.strftime("%Y-%m-%d"): r.burnout_score for r in bo_recs}
-    wl_by_day = {r.date.strftime("%Y-%m-%d"): r.overall_score for r in wl_recs}
-    sl_by_day = {r.duration_hours for r in sl_recs}
-    sl_dict = {r.date.strftime("%Y-%m-%d"): r.duration_hours for r in sl_recs}
-    em_dict = {r.timestamp.strftime("%Y-%m-%d"): r.confidence * 100 for r in em_recs}
+    bo_by_day = {r.date.strftime("%Y-%m-%d"): r.burnout_score for r in reversed(bo_recs)}
+    wl_by_day = {r.date.strftime("%Y-%m-%d"): r.overall_score for r in reversed(wl_recs)}
+    sl_dict = {r.date.strftime("%Y-%m-%d"): r.duration_hours for r in reversed(sl_recs)}
+    em_dict = {r.timestamp.strftime("%Y-%m-%d"): r.confidence * 100 for r in reversed(em_recs)}
 
     dates = []
     burnout_scores = []
@@ -286,37 +285,41 @@ def get_trends(
         recs = (
             db.query(BurnoutRecord)
             .filter(BurnoutRecord.user_id == current_user.id, BurnoutRecord.date >= cutoff)
-            .order_by(BurnoutRecord.date.asc())
+            .order_by(BurnoutRecord.date.desc())
+            .limit(200)
             .all()
         )
-        return [{"date": r.date.strftime("%Y-%m-%d"), "burnout_score": r.burnout_score, "risk_level": r.risk_level} for r in recs]
+        return [{"date": r.date.strftime("%Y-%m-%d"), "burnout_score": r.burnout_score, "risk_level": r.risk_level} for r in reversed(recs)]
 
     def _fetch_sleep(cutoff):
         recs = (
             db.query(SleepRecord)
             .filter(SleepRecord.user_id == current_user.id, SleepRecord.date >= cutoff)
-            .order_by(SleepRecord.date.asc())
+            .order_by(SleepRecord.date.desc())
+            .limit(200)
             .all()
         )
-        return [{"date": r.date.strftime("%Y-%m-%d"), "duration_hours": r.duration_hours, "quality_score": r.quality_score} for r in recs]
+        return [{"date": r.date.strftime("%Y-%m-%d"), "duration_hours": r.duration_hours, "quality_score": r.quality_score} for r in reversed(recs)]
 
     def _fetch_wellness(cutoff):
         recs = (
             db.query(WellnessScore)
             .filter(WellnessScore.user_id == current_user.id, WellnessScore.date >= cutoff)
-            .order_by(WellnessScore.date.asc())
+            .order_by(WellnessScore.date.desc())
+            .limit(200)
             .all()
         )
-        return [{"date": r.date.strftime("%Y-%m-%d"), "overall_score": r.overall_score, "stress_level": r.stress_level, "mood_score": r.mood_score} for r in recs]
+        return [{"date": r.date.strftime("%Y-%m-%d"), "overall_score": r.overall_score, "stress_level": r.stress_level, "mood_score": r.mood_score} for r in reversed(recs)]
 
     def _fetch_activity(cutoff):
         recs = (
             db.query(ActivityRecord)
             .filter(ActivityRecord.user_id == current_user.id, ActivityRecord.date >= cutoff)
-            .order_by(ActivityRecord.date.asc())
+            .order_by(ActivityRecord.date.desc())
+            .limit(200)
             .all()
         )
-        return [{"date": r.date.strftime("%Y-%m-%d"), "exercise_minutes": r.exercise_minutes, "focus_score": r.focus_score, "work_hours": r.work_hours} for r in recs]
+        return [{"date": r.date.strftime("%Y-%m-%d"), "exercise_minutes": r.exercise_minutes, "focus_score": r.focus_score, "work_hours": r.work_hours} for r in reversed(recs)]
 
     burnout_30d = _fetch_burnout(cutoff_30)
     sleep_30d = _fetch_sleep(cutoff_30)

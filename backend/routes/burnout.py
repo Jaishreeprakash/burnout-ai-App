@@ -250,15 +250,38 @@ def get_burnout_analysis(
 
     analysis = _build_analysis(current_user.id, db)
 
-    # Persist the burnout record
-    record = BurnoutRecord(
-        user_id=current_user.id,
-        date=analysis.analysis_date,
-        burnout_score=analysis.burnout_score,
-        risk_level=analysis.risk_level,
+    # Persist the burnout record only when no equivalent record was logged in the last 60s
+    # (prevents redundant DB writes on repeated GET /analysis polls under concurrency).
+    latest_record = (
+        db.query(BurnoutRecord)
+        .filter(BurnoutRecord.user_id == current_user.id)
+        .order_by(BurnoutRecord.date.desc())
+        .first()
     )
-    db.add(record)
-    db.commit()
+    should_persist = True
+    if latest_record is not None:
+        latest_dt = (
+            latest_record.date.replace(tzinfo=timezone.utc)
+            if latest_record.date.tzinfo is None
+            else latest_record.date
+        )
+        age_seconds = (analysis.analysis_date - latest_dt).total_seconds()
+        if (
+            age_seconds < 60
+            and latest_record.risk_level == analysis.risk_level
+            and abs(latest_record.burnout_score - analysis.burnout_score) < 0.01
+        ):
+            should_persist = False
+
+    if should_persist:
+        record = BurnoutRecord(
+            user_id=current_user.id,
+            date=analysis.analysis_date,
+            burnout_score=analysis.burnout_score,
+            risk_level=analysis.risk_level,
+        )
+        db.add(record)
+        db.commit()
 
     return analysis
 
@@ -268,14 +291,16 @@ def get_burnout_history(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Get burnout score history for the last 30 days."""
+    """Get burnout score history for the last 30 days (capped to latest 200 entries)."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
     records = (
         db.query(BurnoutRecord)
         .filter(BurnoutRecord.user_id == current_user.id, BurnoutRecord.date >= cutoff)
-        .order_by(BurnoutRecord.date.asc())
+        .order_by(BurnoutRecord.date.desc())
+        .limit(200)
         .all()
     )
+    records.reverse()
     return [
         {
             "id": r.id,
